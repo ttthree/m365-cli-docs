@@ -8,6 +8,8 @@ alwaysAllow: ["Bash"]
 
 A command-line tool that gives AI agents direct access to Microsoft 365 services (Teams, Mail, Calendar, OneDrive/SharePoint) via the terminal.
 
+**Minimum CLI version for this skill:** `m365 0.1.11`. If `m365 --version` reports an older version, update the CLI before using the commands documented below.
+
 ## Setup for AI Agents
 
 This section describes how you (the AI agent) should install and configure the CLI in your environment. The installation requires user interaction at specific steps — follow the workflow below.
@@ -131,6 +133,8 @@ m365 --version
 m365 status --json
 m365 teams --help
 ```
+
+This skill's command list assumes `m365 --version` is `0.1.11` or newer.
 
 If working from this source repo before a release is published, build and use the local binary for validation:
 ```bash
