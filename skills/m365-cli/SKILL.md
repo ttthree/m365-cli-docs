@@ -107,6 +107,52 @@ Most agents load skill files at startup, so the skill won't be available until t
 
 After restart, `m365` should be on PATH. All commands in the rest of this document assume `m365` is available directly.
 
+## Updating CLI and Skill
+
+When a command starts failing after previously working — especially errors like `Tool '<Name>' not found`, `Unknown action`, missing parameters, or behavior that suggests the Microsoft 365 MCP server changed — update both the CLI binary and this skill. The CLI contains the actual MCP tool mappings; the skill contains the agent-facing command list and workflows.
+
+### Update the CLI binary
+
+Re-run the installer for the user's platform:
+
+**macOS / Linux:**
+```bash
+curl -fsSL https://stttthreeai024313688509.blob.core.windows.net/m365cli/install.sh | bash
+```
+
+**Windows (PowerShell):**
+```powershell
+irm https://stttthreeai024313688509.blob.core.windows.net/m365cli/install.ps1 | iex
+```
+
+Then verify:
+```bash
+m365 --version
+m365 status --json
+m365 teams --help
+```
+
+If working from this source repo before a release is published, build and use the local binary for validation:
+```bash
+cargo run --manifest-path m365-cli/Cargo.toml -- --version
+cargo run --manifest-path m365-cli/Cargo.toml -- teams <action> --help
+```
+
+### Update the skill file
+
+After the CLI is updated, update the installed `m365-cli` skill so agents know the latest commands and compatibility notes.
+
+- **Eureka / Craft Agent:** copy this repo's `skills/m365-cli/SKILL.md` into the workspace skill location, then restart Eureka so the skill is reloaded.
+- **Claude Code:** update the project's `.claude/skills/m365-cli/SKILL.md` or reinstall the plugin, then restart the agent session.
+- **Other agents:** replace their installed `m365-cli/SKILL.md` with the latest version and restart if skills are loaded at startup.
+
+### Compatibility troubleshooting workflow
+
+1. Run `m365 <service> <action> --help` to confirm the local CLI knows the command and parameters.
+2. If the command reaches the MCP server but fails with a tool/schema error, update the CLI binary first.
+3. If the CLI works but the agent uses stale command names or parameters, update/reinstall the skill file.
+4. After updating, retry a minimal harmless command first, such as `m365 teams send-message-to-self content="test" --json`.
+
 ## Usage Pattern
 
 ```
@@ -119,54 +165,61 @@ Use `m365 <service> <action> --help` for detailed parameter info on any listed a
 
 ## Services & Actions
 
-### teams — Microsoft Teams (23 listed actions + 1 hidden compatibility action)
+### teams — Microsoft Teams (30 listed actions + 1 hidden compatibility action)
 | Action | Parameters | Description |
 |--------|-----------|-------------|
-| `list-teams` | **userId** (GUID, required) | List Teams the user belongs to |
-| `get-team` | **teamId** (required) | Get details of a specific team |
+| `list-teams` | *(none — uses signed-in user)* | List Teams the user belongs to |
+| `get-team` | **teamId** (required), select, expand | Get details of a specific team |
 | `list-channels` | **teamId** (required), select, filter | List channels in a team |
-| `get-channel` | **teamId**, **channelId** (required) | Get details of a specific channel |
+| `get-channel` | **teamId**, **channelId** (required), select, filter | Get details of a specific channel |
 | `create-channel` | **teamId**, **displayName** (required), description | Create a new channel |
-| `create-private-channel` | **teamId**, **displayName**, **owner** (required) | Create a private channel |
+| `create-private-channel` | **teamId**, **displayName** (required), description | Create a private channel (owner = signed-in user) |
 | `update-channel` | **teamId**, **channelId** (required), displayName, description | Update channel properties |
-| `list-channel-members` | **teamId**, **channelId** (required) | List members of a channel |
+| `list-channel-members` | **teamId**, **channelId** (required), top | List members of a channel |
 | `add-channel-member` | **teamId**, **channelId**, **userId** (required) | Add a member to a channel |
 | `update-channel-member` | **teamId**, **channelId**, **membershipId**, **role** (required) | Update a channel member's role |
-| `list-channel-messages` | **teamId**, **channelId** (required), top, expand | List messages in a channel |
-| `post-channel-message` | **teamId**, **channelId**, **content** (required) | Post a message to a channel |
-| `reply-to-channel-message` | **teamId**, **channelId**, **messageId**, **content** (required) | Reply to a channel message |
+| `list-channel-messages` | **teamId**, **channelId** (required), top | List messages in a channel (top: default 20, max 50) |
+| `post-channel-message` | **teamId**, **channelId**, **content** (required), contentType, subject, mentions, importance, adaptiveCardJson | Post a message to a channel |
+| `reply-to-channel-message` | **teamId**, **channelId**, **messageId**, **content** (required), contentType, mentions, importance, adaptiveCardJson | Reply to a channel message |
+| `list-channel-message-replies` | **teamId**, **channelId**, **messageId** (required), maxReplies | Get replies to a specific channel message thread |
 | `get-chat` | **chatId** (required) | Get details of a specific chat |
+| `list-chats` | memberUpns, topic, fetchAllPages | List the signed-in user's recent chats (optionally filtered) |
 | `create-chat` | **chatType**, **members_upns** (JSON array, required), topic | Create a new chat |
 | `update-chat` | **chatId** (required), topic | Update chat properties |
+| `delete-chat` | **chatId** (required) | Delete a chat (irreversible) |
 | `list-chat-members` | **chatId** (required) | List members of a chat |
-| `add-chat-member` | **chatId**, **userId** (required) | Add a member to a chat |
+| `add-chat-member` | **chatId** (required), userId, userodata_bind, **roles** (required) | Add a member to a chat (pass userId for convenience or userodata_bind for raw Graph URL) |
 | `list-chat-messages-all` | **chatId**, **range** (required, e.g. 2h/7d/30m) | Fetch all messages in a chat within a time range (handles pagination automatically) |
 | `get-chat-message` | **chatId**, **messageId** (required) | Get a specific chat message |
-| `post-message` | **chatId**, **content** (required) | Send a message to a chat |
-| `update-chat-message` | **chatId**, **messageId**, **content** (required) | Update a chat message |
-| `send-message-to-self` | **content** (required), contentType | Send a message to yourself |
+| `delete-chat-message` | **chatId**, **messageId** (required) | Delete a chat message (irreversible) |
+| `post-message` | **chatId**, **content** (required), contentType, mentions, importance, adaptiveCardJson | Send a message to a chat (supports @mentions, HTML, Adaptive Cards) |
+| `update-chat-message` | **chatId**, **messageId**, **content** (required), contentType | Update a chat message |
+| `send-message-to-self` | **content** (required), contentType, mentions, importance, adaptiveCardJson | Send a message to yourself |
 | `search-teams-messages` | **message** (required), conversationId | Natural language search across Teams messages |
+| `search-team-messages-query-parameters` | **queryString** (KQL, required), from, size | Search Teams messages via structured KQL queries (exact keywords, sender, date ranges) |
+| `get-rich-message-formats` | *(none)* | Reference guide for composing rich Teams messages (HTML, @mentions, Adaptive Cards) |
 
 `list-chat-messages` remains functional for compatibility but is intentionally hidden from help/docs. Prefer `list-chat-messages-all`.
 
-### mail — Outlook Mail (21 actions)
+### mail — Outlook Mail (22 actions)
 | Action | Parameters | Description |
 |--------|-----------|-------------|
 | `search-messages` | **message** (required), conversationId | Natural language email search (may take ~30s) |
+| `search-messages-query-parameters` | **queryParameters** (required, OData string starting with `?`) | Search emails via raw OData query parameters (faster, deterministic; prefer over search-messages when expressible). `$search` and `$filter` cannot be combined |
 | `get-message` | **id** (required), preferHtml, bodyPreviewOnly | Get a specific email by ID |
-| `create-draft-message` | **subject**, **body**, **toRecipients** (required) | Create a draft email |
-| `update-draft` | **messageId** (required) | Update a draft email |
+| `create-draft-message` | subject, body, to, cc, bcc, contentType | Create a draft email |
+| `update-draft` | **messageId** (required), to, cc, bcc, subject, body, sensitivity, attachmentUris, directAttachments | Update a draft email (sensitivity: Normal, Personal, Private, Confidential) |
 | `send-draft-message` | **id** (required) | Send a draft email |
-| `send-email-with-attachments` | **subject**, **body**, **toRecipients** (required), localFiles, directAttachments, attachmentUris | Send email with attachments |
+| `send-email-with-attachments` | to, cc, bcc, subject, body, contentType, localFiles, directAttachments, attachmentUris | Send email with attachments (contentType: Text or HTML) |
 | `delete-message` | **id** (required) | Delete an email |
-| `update-message` | **id** (required) | Update email properties |
+| `update-message` | **id** (required), subject, body, contentType, categories, importance, sensitivity | Update email properties (sensitivity: Normal, Personal, Private, Confidential) |
 | `flag-email` | **messageId**, **flagStatus** (required), mailboxAddress | Flag an email for follow-up |
-| `reply-to-message` | **id**, **comment** (required) | Reply to sender |
-| `reply-all-to-message` | **id**, **comment** (required) | Reply to all recipients |
-| `reply-with-full-thread` | **messageId**, **comment** (required) | Reply with full conversation |
-| `reply-all-with-full-thread` | **messageId**, **comment** (required) | Reply all with full conversation |
-| `forward-message` | **messageId**, **additionalTo** (required), introComment | Forward an email |
-| `forward-message-with-full-thread` | **messageId**, **additionalTo** (required), introComment | Forward with full conversation |
+| `reply-to-message` | **id** (required), comment, preferHtml, toRecipients, ccRecipients, bccRecipients, sendImmediately | Reply to sender (creates draft by default; set sendImmediately=true to send) |
+| `reply-all-to-message` | **id** (required), comment, preferHtml, toRecipients, ccRecipients, bccRecipients, sendImmediately | Reply to all recipients (creates draft by default; set sendImmediately=true to send) |
+| `reply-with-full-thread` | **messageId** (required), introComment, preferHtml, additionalTo, additionalCc, additionalBcc, replyAll, includeOriginalNonInlineAttachments, sendImmediately | Reply with full conversation (creates draft by default; set sendImmediately=true to send) |
+| `reply-all-with-full-thread` | **messageId** (required), introComment, preferHtml, additionalTo, additionalCc, additionalBcc, includeOriginalNonInlineAttachments, sendImmediately | Reply all with full conversation (creates draft by default; set sendImmediately=true to send) |
+| `forward-message` | **messageId** (required), additionalTo, introComment, preferHtml, additionalCc, additionalBcc, attachmentUris, directAttachments | Forward an email |
+| `forward-message-with-full-thread` | **messageId** (required), additionalTo, introComment, preferHtml, additionalCc, additionalBcc, includeOriginalNonInlineAttachments | Forward with full conversation |
 | `get-attachments` | **messageId** (required) | List email attachments |
 | `download-attachment` | **messageId**, **attachmentId** (required) | Download an attachment |
 | `add-draft-attachments` | **messageId** (required) | Add attachments to draft |
@@ -179,28 +232,28 @@ Use `m365 <service> <action> --help` for detailed parameter info on any listed a
 |--------|-----------|-------------|
 | `list-events` | startDateTime, endDateTime, meetingTitle, attendeeEmails, timeZone, top, orderby, select | List calendar events (master events for recurring) |
 | `list-calendar-view` | userIdentifier, startDateTime, endDateTime, subject, timeZone, top, orderby, select | List events in date range (expands recurring) |
-| `create-event` | **subject**, **startDateTime**, **endDateTime** (required), attendees, body, isOnlineMeeting, location, timeZone | Create a new event |
-| `update-event` | **eventId** (required), subject, startDateTime, endDateTime | Update an existing event |
+| `create-event` | **subject**, **attendeeEmails**, **startDateTime**, **endDateTime** (required), bodyContent, bodyContentType, isOnlineMeeting, onlineMeetingProvider, location, timeZone, allowNewTimeProposals, recurrence, importance, sensitivity, showAs, responseRequested | Create a new event |
+| `update-event` | **eventId** (required), subject, startDateTime, endDateTime, timeZone, attendeesToAdd, attendeesToRemove, body, location, importance, sensitivity, showAs, recurrence, responseRequested | Update an existing event |
 | `delete-event-by-id` | **eventId** (required) | Delete a calendar event |
 | `accept-event` | **eventId** (required), comment, sendResponse | Accept a meeting invite |
 | `decline-event` | **eventId** (required), comment, sendResponse | Decline a meeting invite |
 | `tentatively-accept-event` | **eventId** (required), comment, sendResponse | Tentatively accept a meeting |
 | `cancel-event` | **eventId** (required), comment | Cancel a meeting you organized |
-| `forward-event` | **eventId**, **toRecipients** (required), comment | Forward an event |
-| `find-meeting-times` | **attendees** (required), meetingDuration, timeConstraint | Find available meeting slots |
+| `forward-event` | **eventId**, **recipientEmails** (required), comment | Forward an event |
+| `find-meeting-times` | userIdentifier, attendeeEmails, meetingDuration, startDateTime, endDateTime, timeZone, maxCandidates, isOrganizerOptional, returnSuggestionReasons, minimumAttendeePercentage | Find available meeting slots |
 | `get-rooms` | *(none)* | Get available meeting rooms |
-| `get-user-date-and-time-zone-settings` | *(none)* | Get user timezone settings |
+| `get-user-date-and-time-zone-settings` | userIdentifier | Get user timezone settings |
 
 ### me — User Profile (5 actions)
 | Action | Parameters | Description |
 |--------|-----------|-------------|
-| `get-my-details` | *(none)* | Get current user's profile |
-| `get-user-details` | **userIdentifier** (required, email/GUID/name) | Get another user's profile |
-| `get-multiple-users-details` | **searchValues** (JSON array, required) | Get multiple users' profiles |
-| `get-manager-details` | **userId** (GUID, required) | Get manager's profile |
-| `get-direct-reports-details` | **userId** (GUID, required) | Get direct reports' profiles |
+| `get-my-details` | select, expand | Get current user's profile |
+| `get-user-details` | **userIdentifier** (required, UPN/GUID), select, expand | Get another user's profile by UPN or object ID |
+| `get-multiple-users-details` | **searchValues** (JSON array, required), propertyToSearchBy, select, expand, top, orderby | Search for multiple users by name, title, office, etc. |
+| `get-manager-details` | **userId** (UPN/GUID, required), select | Get manager's profile |
+| `get-direct-reports-details` | **userId** (UPN/GUID, required), select | Get direct reports' profiles |
 
-### files — OneDrive & SharePoint Files (17 actions)
+### files — OneDrive & SharePoint Files (18 actions)
 | Action | Parameters | Description |
 |--------|-----------|-------------|
 | `find-site` | searchQuery | Find SharePoint sites (omit query to list top 20) |
@@ -218,8 +271,9 @@ Use `m365 <service> <action> --help` for detailed parameter info on any listed a
 | `create-folder` | **documentLibraryId**, **folderName** (required), parentFolderId | Create a new folder |
 | `delete-file-or-folder` | **documentLibraryId**, **fileOrFolderId** (required), etag | Delete a file or folder |
 | `rename-file-or-folder` | **documentLibraryId**, **fileOrFolderId**, **newFileOrFolderName** (required), etag | Rename a file or folder |
-| `move-small-file` | **documentLibraryId**, **fileId**, **newParentFolderId** (required), etag | Move a file (<5MB, same site) |
+| `move-file-or-folder` | **sourcedoclibid**, **sourcefileid**, **destdoclibid**, **destfolderid** (required), newfilename | Move file/folder (async, cross-drive) |
 | `copy-file-or-folder` | **sourcedoclibid**, **sourcefileid**, **destdoclibid**, **destfolderid** (required), newfilename | Copy file/folder (async, cross-drive) |
+| `check-operation-status` | **operationToken** (required) | Check status of async copy/move operation |
 
 ## Favorites System
 
@@ -255,6 +309,22 @@ m365 fav sync                 # Sync favorites with OneDrive backup
 m365 fav get alex --json
 # → Returns chat_id directly, then:
 m365 teams post-message chatId="<chat_id-from-fav>" content="Hey!" --json
+```
+
+#### Send a message with @mentions
+```bash
+# mentions is a JSON array: each entry has displayName, id (user GUID), and type (user|team|channel|app)
+# In content, write @DisplayName where you want the mention — the server auto-replaces it with Teams mention markup
+m365 teams post-message \
+  chatId="19:xxx@thread.v2" \
+  content="Hey @Sarah please review this" \
+  mentions='[{"displayName":"Sarah","id":"a62b9438-73dc-4583-848f-d894035eb0c8","type":"user"}]' --json
+
+# Multiple mentions
+m365 teams post-message \
+  chatId="19:xxx@thread.v2" \
+  content="@Alice and @Bob can you take a look?" \
+  mentions='[{"displayName":"Alice","id":"<alice-guid>","type":"user"},{"displayName":"Bob","id":"<bob-guid>","type":"user"}]' --json
 ```
 
 #### Read messages from a favorite chat
@@ -329,7 +399,35 @@ m365 me get-my-details --json
 
 #### Search Teams messages
 ```bash
+# Natural language search
 m365 teams search-teams-messages message="conversations about hackathon" --json
+
+# KQL structured search (exact keywords, sender, date ranges)
+m365 teams search-team-messages-query-parameters queryString="from:john@contoso.com AND budget" --json
+m365 teams search-team-messages-query-parameters queryString="project update sent>=2025-06-01" size=10 --json
+```
+
+#### List and manage chats
+```bash
+# List recent chats
+m365 teams list-chats --json
+
+# Filter by topic or member
+m365 teams list-chats topic="standup" --json
+m365 teams list-chats memberUpns='["user@contoso.com"]' --json
+
+# Fetch all pages (may be slow on large tenants)
+m365 teams list-chats fetchAllPages=true --json
+```
+
+#### Get channel message replies
+```bash
+m365 teams list-channel-message-replies teamId="<GUID>" channelId="<ID>" messageId="<ID>" maxReplies=10 --json
+```
+
+#### Rich message formatting reference
+```bash
+m365 teams get-rich-message-formats --json
 ```
 
 #### Find or create a chat
@@ -340,9 +438,30 @@ m365 teams create-chat chatType=oneOnOne members_upns='["person@contoso.com"]' -
 
 #### Search and read emails
 ```bash
+# Natural language search (slower, ~30s)
 m365 mail search-messages message="emails from manager about quarterly review" --json
+
+# OData query search (faster, deterministic — prefer when expressible)
+m365 mail search-messages-query-parameters queryParameters='?$filter=isRead eq false&$top=25' --json
+m365 mail search-messages-query-parameters queryParameters='?$search="from:alice subject:budget"' --json
+
 m365 mail get-message id="AAMkADA..." --json
 m365 mail get-message id="AAMkADA..." preferHtml=true --json
+```
+
+#### Reply to emails
+```bash
+# Create reply draft (default)
+m365 mail reply-to-message id="AAMkADA..." comment="Thanks for the update" --json
+
+# Send reply immediately
+m365 mail reply-to-message id="AAMkADA..." comment="Thanks!" sendImmediately=true --json
+
+# Reply all immediately
+m365 mail reply-all-to-message id="AAMkADA..." comment="Noted" sendImmediately=true --json
+
+# Reply with full thread, send immediately
+m365 mail reply-with-full-thread messageId="AAMkADA..." introComment="See below" sendImmediately=true --json
 ```
 
 #### Manage calendar
@@ -350,7 +469,7 @@ m365 mail get-message id="AAMkADA..." preferHtml=true --json
 m365 calendar list-events startDateTime=2026-03-21T00:00:00 endDateTime=2026-03-22T00:00:00 --json
 m365 calendar list-calendar-view startDateTime=2026-03-21 endDateTime=2026-03-28 --json
 m365 calendar list-events meetingTitle="standup" --json
-m365 calendar find-meeting-times attendees='["user@contoso.com"]' meetingDuration=PT30M --json
+m365 calendar find-meeting-times attendeeEmails='["user@contoso.com"]' meetingDuration=PT30M --json
 ```
 
 #### Get user info
@@ -414,5 +533,6 @@ m365 mail send-email-with-attachments to='["user@contoso.com"]' \
 - **HTTP 401** → Token expired, the CLI will auto-refresh. If it persists, run `m365 login`
 - **HTTP 403** → Check that your account has the required license
 - **HTTP 504** → Server timeout, try again or reduce result set (use `top` parameter)
+- **`Tool '<Name>' not found` or MCP schema errors** → The backend MCP server likely changed; update the CLI binary and the installed `m365-cli` skill, then restart the agent if needed
 - **"Unknown action"** → Run `m365 <service> --help` to see valid actions
 - **"Missing required parameter"** → Run `m365 <service> <action> --help` to see required parameters
