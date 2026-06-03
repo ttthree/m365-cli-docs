@@ -1,14 +1,14 @@
 ---
 name: "M365 CLI"
-description: "Microsoft 365 CLI for Teams, Mail, Calendar, and OneDrive/SharePoint operations via terminal"
+description: "Microsoft 365 CLI for Teams, Mail, Calendar, OneDrive/SharePoint, and org/person lookup operations via terminal"
 alwaysAllow: ["Bash"]
 ---
 
 # m365-cli — Microsoft 365 CLI
 
-A command-line tool that gives AI agents direct access to Microsoft 365 services (Teams, Mail, Calendar, OneDrive/SharePoint) via the terminal.
+A command-line tool that gives AI agents direct access to Microsoft 365 services (Teams, Mail, Calendar, OneDrive/SharePoint, org/person lookup) via the terminal.
 
-**Minimum CLI version for this skill:** `m365 0.1.11`. If `m365 --version` reports an older version, update the CLI before using the commands documented below.
+**Minimum CLI version for this skill:** `m365 0.1.12`. If `m365 --version` reports an older version, update the CLI before using the commands documented below.
 
 ## Setup for AI Agents
 
@@ -134,8 +134,6 @@ m365 status --json
 m365 teams --help
 ```
 
-This skill's command list assumes `m365 --version` is `0.1.11` or newer.
-
 If working from this source repo before a release is published, build and use the local binary for validation:
 ```bash
 cargo run --manifest-path m365-cli/Cargo.toml -- --version
@@ -166,6 +164,10 @@ m365 <service> <action> [key=value ...] [--json]
 **Always use `--json` for programmatic access.** Parse the JSON output to extract data.
 
 Use `m365 <service> <action> --help` for detailed parameter info on any listed action.
+
+### Choosing `who` vs `me`
+
+For org/person related questions, prefer `m365 who` over `m365 me`. Use `who` for employee lookup by name or alias, managers/direct reports, full reporting chains, org size/depth, span of control, profile photo URLs, and filtering people by department/cost center/title/office. Use `me` only when you need raw Microsoft Graph profile details by UPN/GUID or current-user profile fields.
 
 ## Services & Actions
 
@@ -256,6 +258,22 @@ Use `m365 <service> <action> --help` for detailed parameter info on any listed a
 | `get-multiple-users-details` | **searchValues** (JSON array, required), propertyToSearchBy, select, expand, top, orderby | Search for multiple users by name, title, office, etc. |
 | `get-manager-details` | **userId** (UPN/GUID, required), select | Get manager's profile |
 | `get-direct-reports-details` | **userId** (UPN/GUID, required), select | Get direct reports' profiles |
+
+For org/person lookup workflows, prefer the `who` service below. It accepts names and aliases directly and returns org fields such as manager alias, org size, org level, management chain, cost center/department, and reporting metrics.
+
+### who — Org & Person Lookup (10 actions, requires m365 0.1.12+)
+| Action | Parameters | Description |
+|--------|-----------|-------------|
+| `lookup-employee` | **name_or_alias** (required), exact_match | Look up employees by display name or alias |
+| `direct-reports` | **alias** (required), limit | Get direct reports for an employee |
+| `all-reports` | **alias** (required), limit, name, title, cost_center, office, is_manager | Find all direct and indirect reports for an employee |
+| `find-employees` | name, title, cost_center, office, is_manager, exact_match, limit | Find employees across the organization by criteria |
+| `span-of-control` | **alias** (required) | Get span of control metrics for an employee |
+| `org-depth` | **alias** (required) | Get organizational depth metrics for an employee |
+| `count-all-reports` | **alias** (required), name, title, cost_center, office, is_manager | Count all direct and indirect reports for an employee |
+| `count-employees` | name, title, cost_center, office, is_manager, exact_match | Count employees across the organization by criteria |
+| `profile-photo` | **alias** (required) | Get the profile photo URL for an employee |
+| `batch-profile-photos` | **aliases** (JSON array, required) | Get profile photo URLs for multiple employees |
 
 ### files — OneDrive & SharePoint Files (18 actions)
 | Action | Parameters | Description |
@@ -355,8 +373,8 @@ m365 files list-document-libraries siteId="<site_id>" --json
 #### Look up a favorite contact's profile
 ```bash
 m365 fav get alex --json
-# → Returns upn, then:
-m365 me get-user-details userIdentifier="<upn>" --json
+# → Returns alias/upn. Prefer alias with who for org/person data:
+m365 who lookup-employee name_or_alias="<alias>" --json
 ```
 
 ### Message summarization
@@ -399,6 +417,20 @@ m365 teams list-channel-messages teamId="<team_id>" channelId="<channel_id>" \
 ```bash
 m365 me get-my-details --json
 # Extract userId from the JSON response
+```
+
+#### Look up employees and org structure
+```bash
+# Prefer who for org/person questions.
+m365 who lookup-employee name_or_alias="Feng Sun" --json
+m365 who direct-reports alias=sunfeng limit=20 --json
+m365 who all-reports alias=sunfeng cost_center=MSAI --json
+m365 who count-all-reports alias=sunfeng cost_center=MSAI --json
+m365 who find-employees title="Principal" office=Redmond limit=20 --json
+m365 who span-of-control alias=jietong --json
+m365 who org-depth alias=jietong --json
+m365 who profile-photo alias=jietong --json
+m365 who batch-profile-photos aliases='["jietong","qizhang"]' --json
 ```
 
 #### Search Teams messages
@@ -478,6 +510,11 @@ m365 calendar find-meeting-times attendeeEmails='["user@contoso.com"]' meetingDu
 
 #### Get user info
 ```bash
+# Prefer who for org/person queries.
+m365 who lookup-employee name_or_alias="user alias or display name" --json
+m365 who direct-reports alias="<alias>" --json
+
+# Use me when you specifically need raw Graph profile fields by UPN/GUID.
 m365 me get-my-details --json
 m365 me get-user-details userIdentifier="user@contoso.com" --json
 ```
