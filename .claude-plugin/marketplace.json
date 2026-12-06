@@ -12,8 +12,7 @@
       "category": "productivity",
       "source": {
         "source": "url",
-        "url": "https://github.com/ttthree/m365-cli-docs.git",
-        "sha": "be5eb3a2b9914a8e2b167fe18c82035a4d96af12"
+        "url": "https://github.com/ttthree/m365-cli-docs.git"
       },
       "homepage": "https://ttthree.github.io/m365-cli-docs/"
     }

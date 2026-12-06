@@ -8,24 +8,36 @@ alwaysAllow: ["Bash"]
 
 A command-line tool that gives AI agents direct access to Microsoft 365 services (Teams, Mail, Calendar, OneDrive/SharePoint, org/person lookup) via the terminal.
 
-**Minimum CLI version for this skill:** `m365 0.1.12`. If `m365 --version` reports an older version, update the CLI before using the commands documented below.
+**Minimum CLI version for this skill:** `m365 0.1.15`. If `m365 --version` reports an older version, update the CLI before using the commands documented below.
 
 ## Setup for AI Agents
 
-This section describes how you (the AI agent) should install and configure the CLI in your environment. The installation requires user interaction at specific steps — follow the workflow below.
+This section describes how you (the AI agent) should install and configure the CLI in your environment. **Always start with Step 0 to check if the CLI is already installed** — skip installation if it is.
 
-### Step 1: Run the installer
+### Step 0: Check if already installed
+
+Before installing, check whether the CLI is already present and functional:
+
+```bash
+m365 --version 2>/dev/null
+```
+
+- **If the command succeeds** and reports version `0.1.15` or newer → **skip to Step 4 (Login check)**.
+- **If the command succeeds** but reports an older version → proceed to Step 1 to update.
+- **If the command fails** (not found) → proceed to Step 1 to install.
+
+### Step 1: Run the installer (skip if already installed)
 
 Launch the one-liner install script. This downloads and installs the `m365` binary to the user's home directory.
 
 **macOS / Linux:**
 ```bash
-curl -fsSL https://stttthreeai024313688509.blob.core.windows.net/m365cli/install.sh | bash
+curl -fsSL https://arenas.blob.core.windows.net/releases/m365-cli/install.sh | bash
 ```
 
 **Windows (PowerShell):**
 ```powershell
-irm https://stttthreeai024313688509.blob.core.windows.net/m365cli/install.ps1 | iex
+irm https://arenas.blob.core.windows.net/releases/m365-cli/install.ps1 | iex
 ```
 
 **User interaction required:** The OS may prompt the user for permission before the script can execute:
@@ -62,7 +74,16 @@ m365 --help
 
 If `m365` is not found on PATH, the user may need to restart their terminal (or the agent session) for PATH changes to take effect.
 
-### Step 4: Login
+### Step 4: Login check
+
+First check if already logged in:
+
+```bash
+m365 status --json 2>/dev/null
+```
+
+- **If the state is `"valid"`** → already authenticated, **skip to Step 5**.
+- **If not logged in or expired** → run login below.
 
 Authenticate with Microsoft 365 using the **absolute path** to the binary (since PATH may not include the install directory in the current session):
 
@@ -119,12 +140,12 @@ Re-run the installer for the user's platform:
 
 **macOS / Linux:**
 ```bash
-curl -fsSL https://stttthreeai024313688509.blob.core.windows.net/m365cli/install.sh | bash
+curl -fsSL https://arenas.blob.core.windows.net/releases/m365-cli/install.sh | bash
 ```
 
 **Windows (PowerShell):**
 ```powershell
-irm https://stttthreeai024313688509.blob.core.windows.net/m365cli/install.ps1 | iex
+irm https://arenas.blob.core.windows.net/releases/m365-cli/install.ps1 | iex
 ```
 
 Then verify:
