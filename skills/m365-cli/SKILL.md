@@ -8,7 +8,7 @@ alwaysAllow: ["Bash"]
 
 A command-line tool that gives AI agents direct access to Microsoft 365 services (Teams, Mail, Calendar, OneDrive/SharePoint, org/person lookup) via the terminal.
 
-**Minimum CLI version for this skill:** `m365 0.1.15`. If `m365 --version` reports an older version, update the CLI before using the commands documented below.
+**Minimum CLI version for this skill:** `m365 0.1.16`. If `m365 --version` reports an older version, update the CLI before using the commands documented below.
 
 ## Setup for AI Agents
 
@@ -22,7 +22,7 @@ Before installing, check whether the CLI is already present and functional:
 m365 --version 2>/dev/null
 ```
 
-- **If the command succeeds** and reports version `0.1.15` or newer → **skip to Step 4 (Login check)**.
+- **If the command succeeds** and reports version `0.1.16` or newer → **skip to Step 4 (Login check)**.
 - **If the command succeeds** but reports an older version → proceed to Step 1 to update.
 - **If the command fails** (not found) → proceed to Step 1 to install.
 
@@ -210,7 +210,7 @@ For org/person related questions, prefer `m365 who` over `m365 me`. Use `who` fo
 | `reply-to-channel-message` | **teamId**, **channelId**, **messageId**, **content** (required), contentType, mentions, importance, adaptiveCardJson | Reply to a channel message |
 | `list-channel-message-replies` | **teamId**, **channelId**, **messageId** (required), maxReplies | Get replies to a specific channel message thread |
 | `get-chat` | **chatId** (required) | Get details of a specific chat |
-| `list-chats` | memberUpns, topic, fetchAllPages | List the signed-in user's recent chats (optionally filtered) |
+| `list-chats` | memberUpns, topic, fetchAllPages | List recent chats. Unfiltered returns only the ~50 most recent; `topic`/`memberUpns` filters scan up to 200. No paging cursor — check `hasMoreResults` and narrow with filters |
 | `create-chat` | **chatType**, **members_upns** (JSON array, required), topic | Create a new chat |
 | `update-chat` | **chatId** (required), topic | Update chat properties |
 | `delete-chat` | **chatId** (required) | Delete a chat (irreversible) |
@@ -251,7 +251,7 @@ For org/person related questions, prefer `m365 who` over `m365 me`. Use `who` fo
 | `download-attachment` | **messageId**, **attachmentId** (required) | Download an attachment |
 | `add-draft-attachments` | **messageId** (required) | Add attachments to draft |
 | `upload-attachment` | **messageId** (required) | Upload attachment to email |
-| `upload-large-attachment` | **messageId** (required) | Upload large attachment (>4MB) |
+| `upload-large-attachment` | **messageId** (required), localFile, fileName, contentBase64, contentType | Upload a 3-150 MB attachment to a draft. Use `localFile=/path` (CLI base64-encodes it; fileName/contentType default from the file) |
 | `delete-attachment` | **messageId**, **attachmentId** (required) | Delete an attachment |
 
 ### calendar — Outlook Calendar (13 actions)
@@ -299,11 +299,11 @@ For org/person lookup workflows, prefer the `who` service below. It accepts name
 ### files — OneDrive & SharePoint Files (18 actions)
 | Action | Parameters | Description |
 |--------|-----------|-------------|
-| `find-site` | searchQuery | Find SharePoint sites (omit query to list top 20) |
-| `list-document-libraries` | siteId | List document libraries (drives) in a site |
+| `find-site` | searchQuery, pageCursor | Find SharePoint sites (omit query to list top 20; page with `pageCursor`) |
+| `list-document-libraries` | siteId, pageCursor | List document libraries (drives) in a site |
 | `get-default-document-library` | siteId | Get the default document library in a site |
-| `get-folder-children` | **documentLibraryId** (required), parentFolderId | List top 20 files/folders in a folder |
-| `find-file-or-folder` | **searchQuery** (required) | Search files/folders across all accessible sites |
+| `get-folder-children` | **documentLibraryId** (required), parentFolderId, pageCursor | List files/folders in a folder, 20 per page; pass the response's `nextPageCursor` back as `pageCursor` for the next page |
+| `find-file-or-folder` | **searchQuery** (required), pageCursor | Search files/folders across all accessible sites |
 | `get-file-or-folder-metadata` | **documentLibraryId**, **fileOrFolderId** (required) | Get file/folder metadata |
 | `get-file-or-folder-metadata-by-url` | **fileOrFolderUrl** (required) | Get metadata from a sharing URL |
 | `read-small-text-file` | **documentLibraryId**, **fileId** (required) | Read a text file (<5MB) |
@@ -473,9 +473,9 @@ m365 teams list-chats --json
 m365 teams list-chats topic="standup" --json
 m365 teams list-chats memberUpns='["user@contoso.com"]' --json
 
-# Fetch all pages (may be slow on large tenants)
-m365 teams list-chats fetchAllPages=true --json
 ```
+
+Unfiltered `list-chats` returns only the ~50 most recent chats, and ListChats has no paging cursor. When the result has `hasMoreResults: true`, narrow with `topic=` or `memberUpns=` (filters scan up to 200 chats). Avoid `fetchAllPages=true`: on accounts with many chats it times out with HTTP 504 after about 2 minutes.
 
 #### Get channel message replies
 ```bash
@@ -527,6 +527,10 @@ m365 calendar list-events startDateTime=2026-03-21T00:00:00 endDateTime=2026-03-
 m365 calendar list-calendar-view startDateTime=2026-03-21 endDateTime=2026-03-28 --json
 m365 calendar list-events meetingTitle="standup" --json
 m365 calendar find-meeting-times attendeeEmails='["user@contoso.com"]' meetingDuration=PT30M --json
+
+# timeZone accepts Windows ("China Standard Time") or IANA ("Asia/Shanghai") names; naive times are read in that zone.
+# Omit timeZone to use your mailbox time zone, or pass an explicit offset (2026-03-21T10:00:00+08:00).
+m365 calendar create-event subject="Sync" attendeeEmails='[]' startDateTime=2026-03-21T10:00:00 endDateTime=2026-03-21T10:30:00 timeZone="China Standard Time" --json
 ```
 
 #### Get user info
@@ -550,6 +554,8 @@ m365 files list-document-libraries siteId="<site-id>" --json
 
 # Browse, search, read files
 m365 files get-folder-children documentLibraryId="<drive-id>" --json
+# Next page: pass the previous response's nextPageCursor
+m365 files get-folder-children documentLibraryId="<drive-id>" pageCursor="<nextPageCursor>" --json
 m365 files find-file-or-folder searchQuery="quarterly report" --json
 m365 files read-small-text-file documentLibraryId="<drive-id>" fileId="<file-id>" --json
 
@@ -578,6 +584,12 @@ m365 mail send-email-with-attachments to='["user@contoso.com"]' \
   localFiles='["/path/to/report.pptx"]' --json
 ```
 
+For larger files (3-150 MB), create a draft and attach with `upload-large-attachment localFile=`. Base64 for files this size is too long to pass on the command line:
+
+```bash
+m365 mail upload-large-attachment messageId="<draft-id>" localFile="/path/to/big-deck.pptx" --json
+```
+
 ## Important Notes
 
 - **Always use `--json`** when calling from scripts or as an agent — this gives structured JSON output
@@ -594,7 +606,7 @@ m365 mail send-email-with-attachments to='["user@contoso.com"]' \
 - **"Not logged in"** → Run `m365 login`
 - **HTTP 401** → Token expired, the CLI will auto-refresh. If it persists, run `m365 login`
 - **HTTP 403** → Check that your account has the required license
-- **HTTP 504** → Server timeout, try again or reduce result set (use `top` parameter)
+- **HTTP 504** → Server timeout, try again or reduce result set (use `top` parameter). For `list-chats fetchAllPages=true`, drop `fetchAllPages` and filter by `topic`/`memberUpns` instead
 - **`Tool '<Name>' not found` or MCP schema errors** → The backend MCP server likely changed; update the CLI binary and the installed `m365-cli` skill, then restart the agent if needed
 - **"Unknown action"** → Run `m365 <service> --help` to see valid actions
 - **"Missing required parameter"** → Run `m365 <service> <action> --help` to see required parameters
